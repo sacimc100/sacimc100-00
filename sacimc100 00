@@ -1,0 +1,311 @@
+-- sacimc100 (LocalScript)
+-- Pegar en StarterPlayer > StarterPlayerScripts
+-- Funciona únicamente en Studio o entornos de desarrollo (modo Play).
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+if not player then return end
+
+-- Sólo permitir en Studio (evita uso en servidores públicos)
+if not RunService:IsStudio() then
+    -- Si deseas permitir en vivo para ciertos UserIds, modifica aquí.
+    return
+end
+
+-- ======= Crear GUI =======
+local playerGui = player:WaitForChild("PlayerGui")
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "sacimc100"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local frame = Instance.new("Frame")
+frame.Name = "MainFrame"
+frame.Size = UDim2.new(0, 240, 0, 180)
+frame.Position = UDim2.new(0, 16, 0, 80)
+frame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+frame.BackgroundTransparency = 0
+frame.BorderSizePixel = 0
+frame.Parent = screenGui
+frame.Active = true
+frame.Draggable = true
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 30)
+title.BackgroundTransparency = 1
+title.Text = "sacimc100 - Dev Hub"
+title.TextColor3 = Color3.fromRGB(255,255,255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 18
+title.Parent = frame
+
+local function makeButton(text, y)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, -12, 0, 28)
+    b.Position = UDim2.new(0, 6, 0, y)
+    b.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+    b.BorderSizePixel = 0
+    b.Text = text
+    b.Font = Enum.Font.Gotham
+    b.TextSize = 14
+    b.TextColor3 = Color3.fromRGB(230,230,230)
+    b.Parent = frame
+    return b
+end
+
+local btnGod = makeButton("God Mode: OFF", 36)
+local btnNoclip = makeButton("Noclip: OFF", 70)
+local btnFly = makeButton("Fly: OFF (WASD E/Q)", 104)
+local btnESP = makeButton("ESP: OFF", 138)
+
+-- ======= Estado =======
+local godEnabled = false
+local noclipEnabled = false
+local flyEnabled = false
+local espEnabled = false
+
+local character = player.Character
+local humanoid = nil
+
+local function refreshCharacter()
+    character = player.Character
+    if character then
+        humanoid = character:FindFirstChildOfClass("Humanoid")
+    else
+        humanoid = nil
+    end
+end
+
+refreshCharacter()
+player.CharacterAdded:Connect(refreshCharacter)
+
+-- ======= GOD MODE (local) =======
+local godConn = nil
+local originalMaxHealth = nil
+
+local function enableGod()
+    if not character or not humanoid then return end
+    godEnabled = true
+    originalMaxHealth = humanoid.MaxHealth
+    humanoid.MaxHealth = 1e8
+    humanoid.Health = humanoid.MaxHealth
+    if godConn then godConn:Disconnect() end
+    godConn = humanoid.HealthChanged:Connect(function(new)
+        if godEnabled and humanoid and humanoid.Health < humanoid.MaxHealth then
+            humanoid.Health = humanoid.MaxHealth
+        end
+    end)
+end
+
+local function disableGod()
+    godEnabled = false
+    if godConn then
+        godConn:Disconnect()
+        godConn = nil
+    end
+    if humanoid and originalMaxHealth then
+        humanoid.MaxHealth = originalMaxHealth
+        humanoid.Health = math.min(humanoid.Health, humanoid.MaxHealth)
+    end
+end
+
+-- ======= NOCLIP (local) =======
+local noclipConn = nil
+
+local function enableNoclip()
+    if not character then return end
+    noclipEnabled = true
+    noclipConn = RunService.Stepped:Connect(function()
+        if character then
+            for _, part in ipairs(character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    -- permitir traspasar objetos en este cliente
+                    part.CanCollide = false
+                end
+            end
+        end
+    end)
+end
+
+local function disableNoclip()
+    noclipEnabled = false
+    if noclipConn then
+        noclipConn:Disconnect()
+        noclipConn = nil
+    end
+    -- intentar restaurar colisiones localmente
+    if character then
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = true
+            end
+        end
+    end
+end
+
+-- ======= FLY (local) =======
+local flyConn = nil
+local flyBV = nil
+local flySpeed = 80
+
+local function enableFly()
+    if not character then return end
+    local root = character:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    flyEnabled = true
+    -- Crear BodyVelocity para mover localmente
+    flyBV = Instance.new("BodyVelocity")
+    flyBV.MaxForce = Vector3.new(1e5,1e5,1e5)
+    flyBV.Velocity = Vector3.new(0,0,0)
+    flyBV.Parent = root
+
+    flyConn = RunService.RenderStepped:Connect(function()
+        if not character then return end
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+        local look = cam.CFrame.LookVector
+        local right = cam.CFrame.RightVector
+        local up = Vector3.new(0,1,0)
+
+        local move = Vector3.new(0,0,0)
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then move = move + look end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then move = move - look end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then move = move - right end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then move = move + right end
+        if UserInputService:IsKeyDown(Enum.KeyCode.E) then move = move + up end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Q) then move = move - up end
+
+        if move.Magnitude > 0.1 then
+            move = move.Unit * flySpeed
+        else
+            move = Vector3.new(0,0,0)
+        end
+
+        if flyBV then
+            flyBV.Velocity = move
+        end
+    end)
+end
+
+local function disableFly()
+    flyEnabled = false
+    if flyConn then
+        flyConn:Disconnect()
+        flyConn = nil
+    end
+    if flyBV then
+        flyBV:Destroy()
+        flyBV = nil
+    end
+end
+
+-- ======= ESP (resaltar en azul, local) =======
+local highlights = {}
+
+local function addHighlightFor(plr)
+    if not plr or plr == player then return end
+    if highlights[plr] then return end
+    if plr.Character then
+        local h = Instance.new("Highlight")
+        h.Adornee = plr.Character
+        h.FillColor = Color3.fromRGB(85, 150, 255)
+        h.OutlineColor = Color3.fromRGB(20, 70, 180)
+        h.Parent = workspace
+        highlights[plr] = h
+    end
+    plr.CharacterAdded:Connect(function()
+        if espEnabled and plr.Character and not highlights[plr] then
+            local h2 = Instance.new("Highlight")
+            h2.Adornee = plr.Character
+            h2.FillColor = Color3.fromRGB(85, 150, 255)
+            h2.OutlineColor = Color3.fromRGB(20, 70, 180)
+            h2.Parent = workspace
+            highlights[plr] = h2
+        end
+    end)
+end
+
+local function enableESP()
+    espEnabled = true
+    for _, plr in ipairs(Players:GetPlayers()) do
+        addHighlightFor(plr)
+    end
+    Players.PlayerAdded:Connect(function(plr)
+        if espEnabled then
+            addHighlightFor(plr)
+        end
+    end)
+end
+
+local function disableESP()
+    espEnabled = false
+    for plr, h in pairs(highlights) do
+        if h and h.Parent then h:Destroy() end
+    end
+    highlights = {}
+end
+
+-- ======= Botones =======
+btnGod.MouseButton1Click:Connect(function()
+    refreshCharacter()
+    if godEnabled then
+        disableGod()
+        btnGod.Text = "God Mode: OFF"
+    else
+        enableGod()
+        btnGod.Text = "God Mode: ON"
+    end
+end)
+
+btnNoclip.MouseButton1Click:Connect(function()
+    refreshCharacter()
+    if noclipEnabled then
+        disableNoclip()
+        btnNoclip.Text = "Noclip: OFF"
+    else
+        enableNoclip()
+        btnNoclip.Text = "Noclip: ON"
+    end
+end)
+
+btnFly.MouseButton1Click:Connect(function()
+    refreshCharacter()
+    if flyEnabled then
+        disableFly()
+        btnFly.Text = "Fly: OFF (WASD E/Q)"
+    else
+        enableFly()
+        btnFly.Text = "Fly: ON (WASD E/Q)"
+    end
+end)
+
+btnESP.MouseButton1Click:Connect(function()
+    if espEnabled then
+        disableESP()
+        btnESP.Text = "ESP: OFF"
+    else
+        enableESP()
+        btnESP.Text = "ESP: ON"
+    end
+end)
+
+-- ======= Limpiar al reaparecer =======
+player.CharacterAdded:Connect(function()
+    refreshCharacter()
+    -- re-aplicar estados si estaban activos
+    if godEnabled then
+        disableGod(); wait(0.05); enableGod()
+    end
+    if noclipEnabled then
+        disableNoclip(); wait(0.05); enableNoclip()
+    end
+    if flyEnabled then
+        disableFly(); wait(0.05); enableFly()
+    end
+end)
+
+print("sacimc100 cargado (modo Studio/dev). GUI creada.")
